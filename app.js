@@ -2,11 +2,11 @@
  * Lógica da página: configurador de plano, pagamento (Stripe), orçamento e páginas legais.
  * Preços: prices.js   |   Textos/listas: content.js   |   Visual: style.css
  */
-import { PRICES, PLAN_NAMES, DISCOUNTS, totalMinor, fullMinor, monthlyMinor } from "./prices.js?v=13";
-import { CONTRACT_VERSION, CONTRACTS, renderAgreement } from "./contracts.js?v=13";
-import { planTerms } from "./plan-terms.js?v=13";
-import { INCLUDED, COMPARE, SERVICES, LEGAL, CONTACT, BADGES } from "./content.js?v=13";
-import { DIAL, TOP, EXAMPLES, FORMATS, TRUNK_ZERO, isBlockedLocation, BLOCKED_MESSAGE } from "./countries.js?v=13";
+import { PRICES, PLAN_NAMES, DISCOUNTS, totalMinor, fullMinor, monthlyMinor } from "./prices.js?v=14";
+import { CONTRACT_VERSION, CONTRACTS, renderAgreement } from "./contracts.js?v=14";
+import { planTerms } from "./plan-terms.js?v=14";
+import { INCLUDED, COMPARE, SERVICES, LEGAL, LEGAL_PT, CONTACT, BADGES } from "./content.js?v=14";
+import { DIAL, TOP, EXAMPLES, FORMATS, TRUNK_ZERO, isBlockedLocation, BLOCKED_MESSAGE } from "./countries.js?v=14";
 
 /* ---------------- utilitários ---------------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -486,17 +486,28 @@ $("#contactform").addEventListener("submit", async (e) => {
   }
 });
 
-/* ---------------- páginas legais ---------------- */
-function openLegal(key) {
-  const page = LEGAL[key];
-  const email = config.contactEmail || "us";
+/* ---------------- páginas legais (inglês e português) ---------------- */
+let legalKey = "terms";
+let legalLang = "en";
+function openLegal(key, lang = legalLang) {
+  legalKey = key;
+  legalLang = lang;
+  const page = (lang === "pt" ? LEGAL_PT : LEGAL)[key];
+  const email = config.contactEmail || (lang === "pt" ? "nosso e-mail" : "us");
+  const ag = lang === "pt"
+    ? ["Contrato para clientes do Reino Unido (Inglaterra e País de Gales)", "Contrato para clientes dos EUA (Flórida)"]
+    : ["Agreement for UK clients (England and Wales)", "Agreement for US clients (Florida)"];
   $("#legal-title").textContent = page.title;
+  $("#legal-body").lang = lang === "pt" ? "pt-BR" : "en";
   $("#legal-body").innerHTML = page.sections
     .map(([h, p]) => `${h ? `<h4>${esc(h)}</h4>` : ""}<p>${esc(p.replaceAll("{email}", email))
-      .replace("{agreement_uk}", '<a href="agreement.html?region=uk" target="_blank" rel="noopener">Agreement for UK clients (England and Wales)</a>')
-      .replace("{agreement_us}", '<a href="agreement.html?region=us" target="_blank" rel="noopener">Agreement for US clients (Florida)</a>')}</p>`).join("");
-  $("#legal").showModal();
+      .replace("{agreement_uk}", `<a href="agreement.html?region=uk" target="_blank" rel="noopener">${ag[0]}</a>`)
+      .replace("{agreement_us}", `<a href="agreement.html?region=us" target="_blank" rel="noopener">${ag[1]}</a>`)}</p>`).join("");
+  $$("[data-legal-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.legalLang === lang)));
+  $("#legal-body").scrollTop = 0;
+  if (!$("#legal").open) $("#legal").showModal();
 }
+$$("[data-legal-lang]").forEach((b) => b.addEventListener("click", () => openLegal(legalKey, b.dataset.legalLang)));
 $("#legal").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
 /* ---------------- início ---------------- */
