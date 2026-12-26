@@ -230,26 +230,25 @@ export async function sendSubscriptionEmail(kind, sub, env, { test, invoice, key
 /* ---------------- pedido de orçamento ---------------- */
 export async function sendQuoteEmail(d, env) {
   const first = d.name.split(" ")[0];
-  const replySubject = "Molina Growth: your custom plan";
-  const replyBody =
-    `Hi ${first}! This is the Molina Growth team. Thank you for your interest in a custom plan` +
-    (d.services.length ? ` (${d.services.join(", ")})` : "") +
-    `. We're reviewing your request and will send you a tailored proposal shortly. Any questions, just reply here.`;
-  const mailto = `mailto:${encodeURIComponent(d.email)}?subject=${encodeURIComponent(replySubject)}&body=${encodeURIComponent(replyBody)}`;
+  // Resposta pronta no idioma em que o cliente usou o site
+  const reply = d.lang === "pt"
+    ? { subject: "Molina Growth Agency: sua proposta", body: `Olá, ${first}! Aqui é da Molina Growth Agency. Obrigado pelo contato. Estamos analisando o seu pedido e vamos enviar uma proposta personalizada em breve. Qualquer dúvida, é só responder esta mensagem.` }
+    : { subject: "Molina Growth Agency: your proposal", body: `Hi ${first}! This is Molina Growth Agency. Thank you for reaching out. We're reviewing your request and will send you a tailored proposal shortly. Any questions, just reply here.` };
+  const mailto = `mailto:${encodeURIComponent(d.email)}?subject=${encodeURIComponent(reply.subject)}&body=${encodeURIComponent(reply.body)}`;
   const phoneDigits = String(d.phone || "").replace(/\D/g, "");
-  const whatsapp = phoneDigits ? `https://wa.me/${phoneDigits}?text=${encodeURIComponent(replyBody)}` : "";
+  const whatsapp = phoneDigits ? `https://wa.me/${phoneDigits}?text=${encodeURIComponent(reply.body)}` : "";
 
   await sendMail(env, {
     reply_to: d.email,
-    subject: `Pedido de plano personalizado (${d.region}): ${d.business}`,
+    subject: `Pedido de proposta (${d.region}): ${d.business}`,
     html: wrap(
-      '<h2 style="margin:0 0 6px">Novo pedido de plano personalizado</h2>' +
-      '<p style="margin:0 0 18px;color:#555">Montar a proposta e responder o cliente.</p>' +
+      '<h2 style="margin:0 0 6px">Novo pedido de proposta pelo site</h2>' +
+      `<p style="margin:0 0 18px;color:#555">Cliente escreveu em ${d.lang === "pt" ? "português" : "inglês"}. Montar a proposta e responder.</p>` +
       button(mailto, "Responder por e-mail", true) +
       (whatsapp ? button(whatsapp, "Chamar no WhatsApp") : "") +
       table([
         ["Região", d.region], ["Nome", d.name], ["Empresa", d.business], ["E-mail", d.email],
-        ["Telefone", d.phone], ["Site", d.website], ["Serviços", d.services.join(", ")],
+        ["WhatsApp", d.phone], ["Serviços", d.services.join(", ")],
       ], 120) +
       `<p style="margin:16px 0 4px;color:#555">Mensagem do cliente:</p><p style="white-space:pre-wrap;margin:0">${h(d.message || "(sem mensagem)")}</p>`,
     ),

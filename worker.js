@@ -3,7 +3,7 @@
  *
  * Os arquivos do site são servidos automaticamente pela Cloudflare. Este Worker responde às rotas /api/*:
  *
- *   GET  /api/config                 -> configurações públicas + conferência das chaves
+ *   GET  /api/config                 -> configurações públicas (e-mail de contato). Não mostra nada das chaves.
  *   POST /api/checkout               -> registra o contrato assinado e cria o pagamento na Stripe
  *                                       (à vista = pagamento único com desconto; mensal = assinatura sem desconto)
  *   GET  /api/order-status?id=       -> status do pagamento (quando o cliente volta da Stripe)
@@ -27,6 +27,11 @@ export default {
     const url = new URL(request.url);
     const route = request.method + " " + url.pathname;
     try {
+      // Proteções dos formulários e do checkout (o webhook da Stripe fica de fora: tem assinatura própria)
+      if (FORM_ROUTES.has(route)) {
+        const blocked = await guard(request, env, url, route);
+        if (blocked) return blocked;
+      }
       switch (route) {
         case "GET /api/config":       return config(env);
         case "POST /api/checkout":    return await createCheckout(request, env, url);
@@ -53,20 +58,36 @@ export default {
 };
 
 /* ---------------- config pública ---------------- */
+// Só o necessário para o site. O diagnóstico das chaves foi removido depois da configuração:
+// ele mostrava o e-mail da equipe e quais chaves estavam configuradas.
 function config(env) {
-  const key = String(env.STRIPE_SECRET_KEY || "");
   return json({
-    setup: {
-      stripeKey: !key ? "FALTANDO" : key.startsWith("sk_test_") ? "ok (teste)" : key.startsWith("sk_live_") ? "ok (real)"
-        : key.startsWith("pk_") ? "ERRADA: essa é a chave pública (pk_), use a secreta (sk_)" : key.startsWith("rk_") ? "ok (restrita)" : "ERRADA: não parece uma chave da Stripe",
-      webhookSecret: !env.STRIPE_WEBHOOK_SECRET ? "FALTANDO" : String(env.STRIPE_WEBHOOK_SECRET).startsWith("whsec_") ? "ok" : "ERRADA: deve começar com whsec_",
-      resendKey: !env.RESEND_API_KEY ? "FALTANDO" : String(env.RESEND_API_KEY).startsWith("re_") ? "ok" : "ERRADA: deve começar com re_",
-      teamEmail: env.TEAM_EMAIL || "FALTANDO",
-      mailFrom: env.MAIL_FROM || "onboarding@resend.dev (padrão)",
-    },
     testMode: isTestKey(env),
     contactEmail: env.CONTACT_EMAIL || "",
   });
+}
+
+/* ---------------- proteções: origem, tamanho e limite de envios ---------------- */
+const FORM_ROUTES = new Set(["POST /api/checkout", "POST /api/quote", "POST /api/contact"]);
+const MAX_BODY = 32 * 1024; // 32 KB é muito mais do que qualquer formulário do site precisa
+
+async function guard(request, env, url, route) {
+  // 1. Só aceita envios feitos pelo próprio site (bloqueia outro site enviando em nome do visitante)
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== url.origin) return json({ error: "Request not allowed." }, 403);
+
+  // 2. Recusa corpos enormes
+  const size = Number(request.headers.get("Content-Length") || 0);
+  if (size > MAX_BODY) return json({ error: "Request too large." }, 413);
+
+  // 3. Limite de envios por IP (bindings no wrangler.toml). Sem o binding, segue sem limite.
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const limiter = route === "POST /api/checkout" ? env.CHECKOUT_LIMITER : env.FORM_LIMITER;
+  if (limiter) {
+    const { success } = await limiter.limit({ key: route + ":" + ip });
+    if (!success) return json({ error: "Too many attempts. Please wait a minute and try again." }, 429);
+  }
+  return null;
 }
 
 /* ---------------- checkout: contrato assinado + pagamento ---------------- */
@@ -329,14 +350,18 @@ async function quote(request, env) {
   if (!b) return json({ error: "Invalid request." }, 400);
   if (b.mg_trap) { console.log("quote: honeypot preenchido, ignorado"); return json({ ok: true }); }
 
+  // Formulário "Request a custom proposal" (site Leve): região br/us, serviços video/paid/social, idioma en/pt
+  const SERVICES = { video: "Produção audiovisual", paid: "Tráfego pago", social: "Redes sociais" };
   const d = {
     name: clean(b.name, 120), business: clean(b.business, 120), email: clean(b.email, 160),
     phone: clean(b.phone, 40), website: clean(b.website, 200), message: clean(b.message, 3000),
-    region: b.region === "us" ? "EUA" : "UK",
-    services: Array.isArray(b.services) ? b.services.slice(0, 20).map((s) => clean(s, 60)) : [],
+    region: b.region === "br" ? "Brasil" : "EUA",
+    lang: b.lang === "pt" ? "pt" : "en",
+    services: Array.isArray(b.services) ? [...new Set(b.services.slice(0, 10).map((s) => SERVICES[s]).filter(Boolean))] : [],
   };
   if (!d.name || !d.business || !EMAIL_RE.test(d.email))
     return json({ error: "Add your name, business and a valid email." }, 400);
+  if (!d.services.length) return json({ error: "Select at least one service." }, 400);
 
   await sendQuoteEmail(d, env);
   return json({ ok: true });
