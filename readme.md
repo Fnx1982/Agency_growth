@@ -44,3 +44,4 @@ Endpoint: `https://SEU-SITE/api/webhook`, estilo Instantâneo (Snapshot), evento
 O Resend só envia de `onboarding@resend.dev` e só para o e-mail da sua conta Resend
 (por isso `TEAM_EMAIL` no `wrangler.toml` tem que ser esse e-mail).
 O recibo do cliente é enviado pela Stripe: ative em Configurações > E-mails de clientes > Pagamentos bem-sucedidos.
+site novo
